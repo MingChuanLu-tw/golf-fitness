@@ -3,16 +3,20 @@
 const DAY = 864e5;
 const d0 = s => Date.parse(s + "T00:00:00+08:00");
 
+// 中斷期（P.pause）：期間內回傳重新開始的週次；之後的日期扣掉暫停的週數
+export function isPaused(P, dateStr) { return !!P.pause && dateStr >= P.pause.from && dateStr <= P.pause.to; }
 export function weekOf(P, dateStr) {
   const t = d0(dateStr), start = d0(P.start_date);
   if (t < start) return t >= d0(P.week0_start) ? 0 : -1;
+  const p = P.pause;
+  if (p && t >= d0(p.from)) return t <= d0(p.to) ? p.resume_week : Math.floor((t - start) / DAY / 7) + 1 - p.weeks;
   return Math.floor((t - start) / DAY / 7) + 1;
 }
 export function phaseOf(P, week) {
   return P.phases.find(p => week >= p.weeks[0] && week <= p.weeks[1]) || null;
 }
 export function weekRange(P, week) {
-  const s = d0(P.start_date) + (week - 1) * 7 * DAY;
+  const s = d0(P.start_date) + (week - 1 + (P.pause && week >= P.pause.resume_week ? P.pause.weeks : 0)) * 7 * DAY;
   const f = t => new Date(t + 8 * 3600e3).toISOString().slice(0, 10);
   return [f(s), f(s + 6 * DAY)];
 }
@@ -30,18 +34,23 @@ export function dayInfo(P, dateStr, sessions) {
   const done = sessions.filter(s => s.status !== "取消").sort((a, b) => a.date < b.date ? -1 : 1);
   const doneToday = done.filter(s => s.date === dateStr && s.session_type !== "活動度");
   const last = done.filter(s => s.date < dateStr && s.session_type !== "活動度").pop();
+  const paused = isPaused(P, dateStr);
+  const ws = P.week_sessions?.[week] || null;
+  const list = ws ? ws.sessions : phase ? phase.sessions : [];
   let next = null;
-  if (phase) {
-    const inPhase = done.filter(s => s.phase === phase.id && P.phases.find(p => p.id === phase.id).sessions.includes(s.session_id));
-    next = phase.sessions[inPhase.length % phase.sessions.length];
-  }
+  if (phase && week >= 1) {
+    // 本週還沒做的第一份；都做過就從頭
+    const [a, b] = weekRange(P, week);
+    const doneWk = done.filter(s => s.date >= a && s.date <= b).map(s => s.session_id);
+    next = list.find(x => !doneWk.includes(x)) || list[0];
+  } else if (phase) next = list[0];
   const restAdvice = last && last.date === addDays(dateStr, -1) ? "昨天練過，建議今天休息或只做活動度（兩次訓練之間至少隔 1 天）" : null;
   let wk = null;
   if (week >= 1) {
     const [a, b] = weekRange(P, week);
-    wk = { from: a, to: b, count: done.filter(s => s.date >= a && s.date <= b && s.session_type !== "活動度" && s.status !== "只做活動度").length };
+    wk = { from: a, to: b, target: ws ? ws.sessions.length : 3, count: done.filter(s => s.date >= a && s.date <= b && s.session_type !== "活動度" && s.status !== "只做活動度").length };
   }
-  return { week, phase, special, holiday, next, doneToday, restAdvice, weekStats: wk, retest: P.retest_weeks.includes(week) };
+  return { week, phase, special, holiday, next, doneToday, restAdvice, weekStats: paused ? null : wk, retest: !paused && P.retest_weeks.includes(week), paused, weekPlan: ws };
 }
 
 const bump = (reps, n) => reps.replace(/\d+/g, m => String(+m + n));

@@ -2,7 +2,7 @@ import * as db from "./db.js";
 import * as E from "./engine.js";
 import * as sync from "./sync.js";
 
-export const APP_VERSION = "0.1.3";
+export const APP_VERSION = "0.1.4";
 let P;                       // program.json
 const $ = s => document.querySelector(s);
 const view = () => $("#view");
@@ -73,17 +73,19 @@ async function renderToday() {
   const bal = await balanceState();
   let html = header("今日");
   html += `<section class="hero"><div class="date">${t.slice(5).replace("-", "/")}（${E.weekday(t)}）</div>`;
-  if (info.week === 0) html += `<div class="wk">第 0 週・基準測試</div>`;
+  if (info.paused) html += `<div class="wk">${esc(P.pause.text)}</div>`;
+  else if (info.week === 0) html += `<div class="wk">第 0 週・基準測試</div>`;
   else if (info.week >= 1 && info.phase) html += `<div class="wk">第 ${info.week} 週・${esc(info.phase.name)}期・RPE ${info.phase.rpe}</div>`;
   else if (info.week > P.weeks) html += `<div class="wk">16 週計畫已結束</div>`;
   else html += `<div class="wk">計畫尚未開始（第 1 週從 ${P.start_date} 開始）</div>`;
-  if (info.weekStats) html += `<div class="stats"><span>本週訓練 <b>${info.weekStats.count}</b>/3</span><span>活動度 <b>${new Set(mob.filter(m => m.date >= info.weekStats.from && m.date <= info.weekStats.to).map(m => m.date)).size}</b>/7 天</span></div>`;
+  if (info.weekStats) html += `<div class="stats"><span>本週訓練 <b>${info.weekStats.count}</b>/${info.weekStats.target}</span><span>活動度 <b>${new Set(mob.filter(m => m.date >= info.weekStats.from && m.date <= info.weekStats.to).map(m => m.date)).size}</b>/7 天</span></div>`;
   html += `</section>`;
 
   const notes = [];
   if (info.week === 0) notes.push(`<a href="#tests" class="note blue">第 0 週：請完成基準測試（活動度篩檢 12 項＋體能測試）</a>`);
   const moved = P.retest_moved?.[info.week];
   if (info.retest && info.week > 0) notes.push(`<a href="#tests" class="note blue">${moved ? esc(moved.text) : `第 ${info.week} 週是複測週：週末做複測`}</a>`);
+  if (info.weekPlan && !info.paused) notes.push(`<div class="note blue">第 ${info.week} 週：${esc(info.weekPlan.text)}</div>`);
   if (info.special) notes.push(`<div class="note orange">${esc(info.special.text)}</div>`);
   if (info.holiday) notes.push(`<div class="note orange">${esc(info.holiday.text)}</div>`);
   if (info.restAdvice && !info.special) notes.push(`<div class="note">${esc(info.restAdvice)}</div>`);
