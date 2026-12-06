@@ -2,7 +2,7 @@ import * as db from "./db.js";
 import * as E from "./engine.js";
 import * as sync from "./sync.js";
 
-export const APP_VERSION = "0.1.4";
+export const APP_VERSION = "0.1.5";
 let P;                       // program.json
 const $ = s => document.querySelector(s);
 const view = () => $("#view");
@@ -91,7 +91,8 @@ async function renderToday() {
   if (info.restAdvice && !info.special) notes.push(`<div class="note">${esc(info.restAdvice)}</div>`);
   for (const r of P.equipment_reminders) if (t >= r.show_from && !owned[r.id]) notes.push(`<a href="#more" class="note">器材提醒：${esc(r.name)}，${r.due.slice(5).replace("-", "/")} 前要用到（買好後在「更多」勾選）</a>`);
   const answered = (await db.pref("doctor_answers")) || {};
-  if (t >= E.addDays(P.doctor_due, -28) && Object.keys(answered).length < P.doctor_questions.length) notes.push(`<a href="#more" class="note">回診提醒：${P.doctor_due.slice(5).replace("-", "/")}（第 10 週）前問完醫師的問題</a>`);
+  const dqList = (await db.pref("doctor_questions")) || [];
+  if (t >= E.addDays(P.doctor_due, -28) && (!dqList.length || Object.keys(answered).length < dqList.length)) notes.push(`<a href="#more" class="note">回診提醒：${P.doctor_due.slice(5).replace("-", "/")}（第 10 週）前問完醫師的問題</a>`);
   html += notes.join("");
 
   // 主卡片：今天的課表
@@ -459,6 +460,7 @@ async function renderMore() {
   const owned = (await db.pref("equipment")) || {};
   const gate = !!(await db.pref("gate_kb12"));
   const ans = (await db.pref("doctor_answers")) || {};
+  const dqs = (await db.pref("doctor_questions")) || [];
   view().innerHTML = header("更多") + `
   <section class="card"><h2>Google Sheet 同步</h2>
     <label class="field">Apps Script 網址<input id="url" value="${esc(url || "")}" placeholder="https://script.google.com/macros/s/…/exec"></label>
@@ -468,7 +470,9 @@ async function renderMore() {
   <section class="card"><h2>器材（買好後勾選）</h2>${P.equipment_reminders.map(r => `<label class="chk"><input type="checkbox" data-eq="${r.id}" ${owned[r.id] ? "checked" : ""}> ${esc(r.name)}<span class="muted">（${r.due.slice(5).replace("-", "/")} 前）</span></label>`).join("")}</section>
   <section class="card"><h2>${esc(P.gates.kb12.name)}</h2><ol>${P.gates.kb12.criteria.map(c => `<li>${esc(c)}</li>`).join("")}</ol>
     <label class="chk"><input type="checkbox" id="gate" ${gate ? "checked" : ""}> 三項都已達到（開啟後課表改用 12kg、加入壺鈴擺盪）</label></section>
-  <section class="card"><h2>回診時問醫師（${P.doctor_due.slice(5).replace("-", "/")} 前）</h2>${P.doctor_questions.map((q, k) => `<div class="dq"><p>${esc(q)}</p><input data-dq="${k}" value="${esc(ans[k] || "")}" placeholder="醫師的回答"></div>`).join("")}</section>
+  <section class="card"><h2>回診時問醫師（${P.doctor_due.slice(5).replace("-", "/")} 前）</h2>${dqs.length ? "" : `<p class="muted">還沒有問題。在下面輸入，一行一題。</p>`}${dqs.map((q, k) => `<div class="dq"><p>${esc(q)}</p><input data-dq="${k}" value="${esc(ans[k] || "")}" placeholder="醫師的回答"></div>`).join("")}
+    <details><summary>編輯問題（一行一題；只存在裝置和你的 Google Sheet，不進公開的 repo）</summary>
+    <textarea id="dqedit" rows="8" style="width:100%">${esc(dqs.join("\n"))}</textarea><button class="btn" id="dqsave">儲存問題</button></details></section>
   <section class="card"><h2>其他</h2><label class="chk"><input type="checkbox" id="voice" ${(await db.local("voice")) !== false ? "checked" : ""}> 語音提示</label>
     <div class="row"><button class="btn" id="export">匯出全部資料（JSON）</button></div>
     <p class="muted">版本 ${APP_VERSION}・課表資料 ${esc(P.version)}</p>
@@ -486,6 +490,7 @@ async function renderMore() {
   view().querySelectorAll("[data-eq]").forEach(c => c.onchange = async () => { owned[c.dataset.eq] = c.checked; await db.pref("equipment", owned); });
   $("#gate").onchange = e => db.pref("gate_kb12", e.target.checked);
   view().querySelectorAll("[data-dq]").forEach(i => i.onchange = async () => { if (i.value) ans[i.dataset.dq] = i.value; else delete ans[i.dataset.dq]; await db.pref("doctor_answers", ans); });
+  $("#dqsave").onclick = async () => { await db.pref("doctor_questions", $("#dqedit").value.split("\n").map(x => x.trim()).filter(Boolean)); renderMore(); };
   $("#voice").onchange = e => db.local("voice", e.target.checked);
   $("#export").onclick = async () => {
     const data = {}; for (const t of ["Sessions", "SetLogs", "Mobility", "Tests", "Prefs"]) data[t] = await db.all(t);
